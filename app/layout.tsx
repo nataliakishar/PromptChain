@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Inter, Space_Grotesk } from 'next/font/google'
 import './globals.css'
+import { ErrorBoundary } from '@/components/ErrorBoundary'
 
 const inter = Inter({ subsets: ['latin'] })
 const spaceGrotesk = Space_Grotesk({ 
@@ -28,7 +29,11 @@ export default function RootLayout({
 }) {
   return (
     <html lang="pt-BR">
-      <body className={`${inter.className} ${spaceGrotesk.variable}`}>{children}</body>
+        <body className={`${inter.className} ${spaceGrotesk.variable}`}>
+          <ErrorBoundary>
+            {children}
+          </ErrorBoundary>
+        </body>
     </html>
   )
 }

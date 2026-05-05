@@ -1,14 +1,13 @@
 'use client'
 
-import { useState } from 'react'
 import { FaLink, FaLock, FaClock, FaShieldAlt } from 'react-icons/fa'
 import { HiSparkles } from 'react-icons/hi'
 import WalletConnect from '@/components/WalletConnect'
 import PromptForm from '@/components/PromptForm'
+import { useIsConnected } from '@/stores/usePromptStore'
 
 export default function Home() {
-  const [account, setAccount] = useState<string>('')
-  const [provider, setProvider] = useState<any>(null)
+  const isConnected = useIsConnected()
 
   return (
     <main className="min-h-screen bg-gradient-to-br from-indigo-950 via-purple-950 to-slate-950 relative overflow-hidden">
@@ -60,24 +59,15 @@ export default function Home() {
 
         {/* Wallet Connection */}
         <div className="mb-8 max-w-4xl mx-auto">
-          <WalletConnect 
-            account={account}
-            setAccount={setAccount}
-            setProvider={setProvider}
-          />
+            <WalletConnect />
         </div>
 
         {/* Prompt Form */}
         <div className="max-w-4xl mx-auto">
-          {account && provider && (
-            <PromptForm 
-              account={account}
-              provider={provider}
-            />
-          )}
+            {isConnected && <PromptForm />}
 
           {/* Info Section */}
-          {!account && (
+            {!isConnected && (
             <div className="bg-white/5 backdrop-blur-lg rounded-2xl p-8 mt-8 border border-white/10">
               <h2 className="text-3xl font-bold text-white mb-6 flex items-center gap-3">
                 <FaLock className="text-3xl text-purple-400" /> Como funciona?

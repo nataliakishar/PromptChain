@@ -1,80 +1,79 @@
 'use client'
 
 import { useState } from 'react'
-import { Contract, keccak256, toUtf8Bytes } from 'ethers'
-import { PROMPTCHAIN_ABI, PROMPTCHAIN_ADDRESS } from '@/config/contract'
-import { FaEdit, FaKey, FaLock, FaCheckCircle, FaTimesCircle, FaExclamationTriangle, FaExternalLinkAlt } from 'react-icons/fa'
+import { FaEdit, FaKey, FaLock, FaCheckCircle, FaTimesCircle, FaExternalLinkAlt } from 'react-icons/fa'
 import { HiSparkles } from 'react-icons/hi'
-import { MdAccountBalanceWallet } from 'react-icons/md'
+import { usePromptRegistration } from '@/lib/application/hooks/usePromptRegistration'
+import { useIsConnected, useLastError } from '@/stores/usePromptStore'
 
-interface PromptFormProps {
-  account: string
-  provider: any
-}
-
-export default function PromptForm({ account, provider }: PromptFormProps) {
+/**
+ * PromptForm refatorado usando arquitetura hexagonal
+ * 
+ * Melhoriasimplementadas:
+ * - Usa custom hook usePromptRegistration
+ * - Estado gerenc iado por Zustand
+ * - Validação com Zod
+ * - Persistência em IndexedDB
+ * - Retry automático com circuit breaker
+ * - Sem lógica blockchain acoplada
+ */
+export default function PromptForm() {
   const [prompt, setPrompt] = useState('')
-  const [hash, setHash] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [txHash, setTxHash] = useState('')
-  const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
+  
+  const isConnected = useIsConnected()
+  const globalError = useLastError()
+  
+  const {
+    loading,
+    hash,
+    lastTxHash,
+    generateHash,
+    registerPrompt,
+    clearHash
+  } = usePromptRegistration()
 
-  // Gerar hash SHA-256 do prompt
-  const generateHash = () => {
+  // Handler para gerar hash
+  const handleGenerateHash = () => {
     if (!prompt.trim()) {
-      setError('Digite um prompt primeiro!')
       return
     }
     
     try {
-      const promptHash = keccak256(toUtf8Bytes(prompt))
-      setHash(promptHash)
-      setError('')
-    } catch (err: any) {
-      setError('Erro ao gerar hash: ' + err.message)
+      generateHash(prompt)
+    } catch (error) {
+      // Erro já tratado no hook
+      console.error('Erro ao gerar hash:', error)
     }
   }
 
-  // Registrar prompt na blockchain
-  const registerPrompt = async () => {
+  // Handler para registrar prompt
+  const handleRegister = async () => {
     if (!hash) {
-      setError('Gere o hash primeiro!')
       return
     }
 
-    setLoading(true)
-    setError('')
-    setSuccess(false)
-    setTxHash('')
-
     try {
-      const signer = await provider.getSigner()
-      const contract = new Contract(PROMPTCHAIN_ADDRESS, PROMPTCHAIN_ABI, signer)
-
-      // Verificar se já existe
-      const exists = await contract.verificarExistencia(hash)
-      if (exists) {
-        throw new Error('Este prompt já foi registrado anteriormente!')
-      }
-
-      // Chamar função do contrato
-      const tx = await contract.registrarPrompt(hash)
-      setTxHash(tx.hash)
-
-      // Aguardar confirmação
-      await tx.wait()
+      setSuccess(false)
+      await registerPrompt(prompt)
       
+      // Sucesso!
       setSuccess(true)
       setPrompt('')
-      setHash('')
+      clearHash()
       
-    } catch (err: any) {
-      console.error('Erro ao registrar:', err)
-      setError(err.message || 'Erro ao registrar prompt')
-    } finally {
-      setLoading(false)
+      // Limpar mensagem de sucesso após 10 segundos
+      setTimeout(() => setSuccess(false), 10000)
+      
+    } catch (error: any) {
+      // Erro já tratado no hook e armazenado no store
+      console.error('Erro no registro:', error)
     }
+  }
+
+  // Não mostrar form se não estiver conectado
+  if (!isConnected) {
+    return null
   }
 
   return (
@@ -100,7 +99,7 @@ export default function PromptForm({ account, provider }: PromptFormProps) {
           <p className="text-sm text-gray-400">
             {prompt.length} caracteres
           </p>
-          {prompt.length > 0 && (
+          {prompt.length >= 10 && (
             <span className="text-xs text-green-400 flex items-center gap-1">
               <HiSparkles className="text-sm" />
               Pronto para hash
@@ -111,19 +110,19 @@ export default function PromptForm({ account, provider }: PromptFormProps) {
 
       {/* Botão para gerar hash */}
       <button
-        onClick={generateHash}
-        disabled={!prompt.trim() || loading}
+        onClick={handleGenerateHash}
+        disabled={prompt.trim().length < 10 || loading || !!hash}
         className="w-full mb-6 px-6 py-4 bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 text-white font-bold rounded-xl transition-all transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none shadow-lg text-lg"
       >
         <span className="flex items-center justify-center gap-2">
           <FaLock className="text-xl" />
-          Gerar Hash SHA-256
+          {hash ? 'Hash Gerado ✓' : 'Gerar Hash SHA-256'}
         </span>
       </button>
 
       {/* Exibir hash */}
-      {hash && (
-        <div className="mb-6 p-6 bg-purple-500/10 rounded-xl border border-purple-500/30 backdrop-blur-sm animate-slide-up">
+      {hash && !success && (
+        <div className="mb-6 p-6 bg-purple-500/10 rounded-xl border border-purple-500/30 backdrop-blur-sm animate-fade-in">
           <p className="text-sm font-bold text-purple-300 mb-3 flex items-center gap-2">
             <FaKey className="text-lg" />
             Hash Criptográfico Gerado:
@@ -135,11 +134,11 @@ export default function PromptForm({ account, provider }: PromptFormProps) {
       )}
 
       {/* Botão para registrar */}
-      {hash && (
+      {hash && !success && (
         <button
-          onClick={registerPrompt}
+          onClick={handleRegister}
           disabled={loading}
-          className="w-full px-6 py-5 bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 hover:from-purple-600 hover:via-pink-600 hover:to-red-600 text-white font-black rounded-xl transition-all transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none shadow-2xl text-lg animate-slide-up"
+          className="w-full px-6 py-5 bg-gradient-to-r from-purple-500 via-pink-500 to-red-500 hover:from-purple-600 hover:via-pink-600 hover:to-red-600 text-white font-black rounded-xl transition-all transform hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none shadow-2xl text-lg animate-fade-in"
         >
           {loading ? (
             <span className="flex items-center justify-center">
@@ -159,17 +158,17 @@ export default function PromptForm({ account, provider }: PromptFormProps) {
       )}
 
       {/* Mensagens de erro */}
-      {error && (
+      {globalError && !success && (
         <div className="mt-6 p-4 bg-red-500/10 border border-red-500/30 rounded-xl backdrop-blur-sm animate-fade-in">
           <p className="text-sm text-red-200 flex items-center gap-2">
             <FaTimesCircle className="text-xl" />
-            {error}
+            {globalError}
           </p>
         </div>
       )}
 
       {/* Mensagem de sucesso */}
-      {success && txHash && (
+      {success && lastTxHash && (
         <div className="mt-6 p-6 bg-green-500/10 border border-green-500/30 rounded-xl backdrop-blur-sm animate-fade-in">
           <p className="text-lg font-bold text-green-300 mb-3 flex items-center gap-2">
             <FaCheckCircle className="text-2xl" />
@@ -179,32 +178,42 @@ export default function PromptForm({ account, provider }: PromptFormProps) {
             Hash da Transação:
           </p>
           <a
-            href={`https://sepolia.etherscan.io/tx/${txHash}`}
+            href={`https://sepolia.etherscan.io/tx/${lastTxHash}`}
             target="_blank"
             rel="noopener noreferrer"
             className="font-mono text-xs text-blue-300 hover:text-blue-100 break-all underline bg-black/30 p-3 rounded-lg block transition-colors"
           >
-            {txHash}
+            {lastTxHash}
           </a>
           <a
-            href={`https://sepolia.etherscan.io/tx/${txHash}`}
+            href={`https://sepolia.etherscan.io/tx/${lastTxHash}`}
             target="_blank"
             rel="noopener noreferrer"
             className="mt-4 inline-flex items-center gap-2 text-sm text-green-300 hover:text-green-100 font-semibold transition-colors"
           >
             <FaExternalLinkAlt /> Ver no Sepolia Etherscan
           </a>
+          
+          <div className="mt-4 p-3 bg-blue-500/10 rounded-lg border border-blue-500/20">
+            <p className="text-xs text-blue-200">
+              💡 <strong>Dica:</strong> Este registro está agora permanentemente na blockchain e pode ser verificado por qualquer pessoa!
+            </p>
+          </div>
         </div>
       )}
 
-      {/* Info sobre gas */}
-      <div className="mt-6 p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-xl backdrop-blur-sm">
-        <p className="text-xs text-yellow-200 flex items-start gap-2">
-          <FaExclamationTriangle className="text-lg flex-shrink-0 mt-0.5" />
-          <span><strong>Atenção:</strong> Esta transação consome gas da rede Sepolia. 
-          Certifique-se de ter ETH Sepolia suficiente em sua carteira.</span>
-        </p>
-      </div>
+      {/* Info sobre funcionamento (apenas quando não há ações) */}
+      {!hash && !loading && !success && (
+        <div className="mt-6 p-4 bg-blue-500/5 rounded-xl border border-blue-500/10">
+          <p className="text-xs text-gray-400 flex items-start gap-2">
+            <span className="text-blue-400 font-bold">ℹ️</span>
+            <span>
+              Apenas o hash SHA-256 será registrado na blockchain, não o conteúdo do prompt. 
+              Isso garante sua privacidade enquanto prova a autoria e o timestamp.
+            </span>
+          </p>
+        </div>
+      )}
     </div>
   )
 }
